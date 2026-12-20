@@ -1,0 +1,60 @@
+name: ReXdrip simulator compile (no signing)
+
+on:
+  push:
+    branches:
+      - ci/simulator-smoke
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rexdrip-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    if: github.repository == 'iLapNik/ReXdripswift' && github.ref == 'refs/heads/ci/simulator-smoke'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Checkout pinned branch
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Select Xcode and inspect project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version | tee ci-logs/xcode-version.txt
+          xcodebuild -list -project xdrip.xcodeproj | tee ci-logs/schemes.txt
+          xcodebuild -showsdks | tee ci-logs/sdks.txt
+
+      - name: Compile for iOS Simulator (no signing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project xdrip.xcodeproj \
+            -scheme xdrip \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/rexdrip-simulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee ci-logs/build.log
+
+      - name: Upload compilation diagnostics only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: simulator-compile-logs
+          path: ci-logs/
+          if-no-files-found: warn
+          retention-days: 7
