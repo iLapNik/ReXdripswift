@@ -52,7 +52,44 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee ci-logs/build.log
 
-      - name: Upload compilation diagnostics only
+      - name: Run existing CGM fixture tests on an iPhone simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project xdrip.xcodeproj -scheme xdrip -showdestinations | tee ci-logs/destinations.txt
+          simulator_id="$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for line in Path("ci-logs/destinations.txt").read_text().splitlines():
+              if "platform:iOS Simulator" in line and "name:iPhone" in line:
+                  match = re.search(r"id:([0-9A-Fa-f-]{36})", line)
+                  if match:
+                      print(match.group(1))
+                      break
+          else:
+              raise SystemExit("No eligible iPhone simulator available")
+          PY
+          )"
+          xcodebuild \
+            -project xdrip.xcodeproj \
+            -scheme xdrip \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator_id" \
+            -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/rexdrip-simulator" \
+            -resultBundlePath "$RUNNER_TEMP/rexdrip-cgm-tests.xcresult" \
+            -parallel-testing-enabled NO \
+            -only-testing:xdripTests/Libre2FrameAssemblerTests \
+            -only-testing:xdripTests/Libre3BleFramingTests \
+            -only-testing:xdripTests/DexcomG6SensorLabelTests \
+            SYMROOT="$RUNNER_TEMP/rexdrip-simulator/Build/Products" \
+            OBJROOT="$RUNNER_TEMP/rexdrip-simulator/Build/Intermediates.noindex" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            test 2>&1 | tee ci-logs/test.log
+
+      - name: Upload compilation and test diagnostics only
         if: always()
         uses: actions/upload-artifact@v6
         with:
